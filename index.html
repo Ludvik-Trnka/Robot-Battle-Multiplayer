@@ -11,31 +11,32 @@
     <div class="menu-glow"></div>
 
     <h1 class="title">NEON ROBOT ARENA</h1>
-    <p class="subtitle">Online 1v1 — každý hráč ve svém okně prohlížeče</p>
-    <p class="subtitle" id="connectionText">Připojuji se k serveru...</p>
+    <p class="subtitle">Online 1v1 - kazdy hrac ve svem okne prohlizece</p>
+    <p class="subtitle" id="connectionText">Pripojuji se k serveru...</p>
 
-    <div class="selectors" style="grid-template-columns: 1fr;">
-      <div class="player-select">
-        <h2>Vyber si robota</h2>
-        <p class="controls">Pohyb: A/D, skok: W, střelba: Q</p>
-        <div class="robot-grid" id="player1Options"></div>
+    <div class="room-panel" id="roomPanel">
+      <div class="room-actions">
+        <button id="quickPlayBtn" class="neon-btn">Quick play</button>
+        <button id="createRoomBtn" class="neon-btn alt">Vytvorit room</button>
       </div>
+      <div class="join-row">
+        <input id="roomCodeInput" class="room-input" maxlength="8" placeholder="ROOM KOD" />
+        <button id="joinRoomBtn" class="neon-btn">Pripojit</button>
+      </div>
+      <p class="room-status" id="roomStatus">Vyber quick play, vytvor room nebo zadej kod kamarada.</p>
+      <p class="room-code hidden" id="roomCodeText"></p>
     </div>
 
-    <div class="selected-info" style="grid-template-columns: 1fr;">
-      <div class="info-card" id="player1Info">
-        <h3>Tvůj robot</h3>
-        <p>Ještě není vybráno</p>
-      </div>
+    <div class="controls-panel">
+      <h2>Ovladani</h2>
+      <p>Pohyb: A/D nebo sipky, skok: W/sipka nahoru, strelba: Q/mezernik</p>
     </div>
-
-    <button id="startBtn" class="start-btn" disabled>Potvrdit robota</button>
   </div>
 
   <div class="game-ui hidden" id="gameUI">
     <div class="topbar">
       <div class="hud-card">
-        <div class="hud-name" id="leftHudName">Hráč 1</div>
+        <div class="hud-name" id="leftHudName">Hrac 1</div>
         <div class="hud-robot" id="hudP1Robot">-</div>
         <div class="hp-bar">
           <div class="hp-fill hp-fill-green" id="hpFill1"></div>
@@ -45,11 +46,12 @@
 
       <div class="center-info">
         <h1>NEON ROBOT ARENA</h1>
-        <p id="centerStatus">Čekám na druhého hráče...</p>
+        <p class="current-room hidden" id="currentRoomText"></p>
+        <p id="centerStatus">Cekam na druheho hrace...</p>
       </div>
 
       <div class="hud-card">
-        <div class="hud-name" id="rightHudName">Hráč 2</div>
+        <div class="hud-name" id="rightHudName">Hrac 2</div>
         <div class="hud-robot" id="hudP2Robot">-</div>
         <div class="hp-bar">
           <div class="hp-fill hp-fill-red" id="hpFill2"></div>
@@ -61,15 +63,15 @@
     <canvas id="gameCanvas" width="1100" height="620"></canvas>
 
     <div class="bottom-actions">
-      <button id="restartBtn" class="neon-btn">Hrát znovu</button>
-      <button id="backToMenuBtn" class="neon-btn alt">Zpět do menu</button>
+      <button id="restartBtn" class="neon-btn">Hrat znovu</button>
+      <button id="backToMenuBtn" class="neon-btn alt">Zpet do menu</button>
     </div>
   </div>
 
   <div class="overlay hidden" id="overlay">
     <div class="overlay-card">
-      <h2 id="winnerText">Výsledek</h2>
-      <p id="winnerSubtext">Čekám...</p>
+      <h2 id="winnerText">Vysledek</h2>
+      <p id="winnerSubtext">Cekam...</p>
       <div class="overlay-actions">
         <button id="playAgainBtn" class="neon-btn">Rematch</button>
         <button id="menuBtn" class="neon-btn alt">Menu</button>

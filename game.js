@@ -1,7 +1,22 @@
-// =========================
-// ZMĚŇ TOHLE PO DEPLOYI
-// =========================
-const SERVER_URL = "robot-battle-multiplayer-server-production.up.railway.app";
+const serverParam = new URLSearchParams(window.location.search).get("server");
+if (serverParam) {
+  localStorage.setItem("robotBattleServerUrl", serverParam);
+}
+
+const savedServerUrl = localStorage.getItem("robotBattleServerUrl");
+const isLocalHost = ["localhost", "127.0.0.1"].includes(window.location.hostname);
+const isPrivateNetwork =
+  window.location.hostname.startsWith("192.168.") ||
+  window.location.hostname.startsWith("10.") ||
+  /^172\.(1[6-9]|2\d|3[0-1])\./.test(window.location.hostname);
+
+const SERVER_URL =
+  savedServerUrl ||
+  (window.location.port === "3000"
+    ? window.location.origin
+    : isLocalHost || isPrivateNetwork
+      ? `${window.location.protocol}//${window.location.hostname}:3000`
+      : "https://robot-battle-multiplayer-server-production.up.railway.app");
 
 const socket = io(SERVER_URL, {
   transports: ["websocket", "polling"]
@@ -14,11 +29,16 @@ const menuScreen = document.getElementById("menuScreen");
 const gameUI = document.getElementById("gameUI");
 const overlay = document.getElementById("overlay");
 
-const player1Options = document.getElementById("player1Options");
-const player1Info = document.getElementById("player1Info");
-const startBtn = document.getElementById("startBtn");
 const connectionText = document.getElementById("connectionText");
 const centerStatus = document.getElementById("centerStatus");
+const roomPanel = document.getElementById("roomPanel");
+const quickPlayBtn = document.getElementById("quickPlayBtn");
+const createRoomBtn = document.getElementById("createRoomBtn");
+const joinRoomBtn = document.getElementById("joinRoomBtn");
+const roomCodeInput = document.getElementById("roomCodeInput");
+const roomStatus = document.getElementById("roomStatus");
+const roomCodeText = document.getElementById("roomCodeText");
+const currentRoomText = document.getElementById("currentRoomText");
 
 const hpFill1 = document.getElementById("hpFill1");
 const hpFill2 = document.getElementById("hpFill2");
@@ -38,127 +58,94 @@ const playAgainBtn = document.getElementById("playAgainBtn");
 const menuBtn = document.getElementById("menuBtn");
 
 const keys = {};
-let selectedRobotId = null;
 let mySocketId = null;
+let currentRoomId = null;
+let isSpectator = false;
 let gameState = null;
+let prevPhase = null;
+let lastInputSent = null;
 let particles = [];
 
-const robotTypes = [
-  {
-    id: "tank",
-    name: "TANK-X",
-    role: "Těžký robot",
-    description: "Vydrží hodně zásahů, je pomalejší a dává silnější damage.",
-    maxHp: 160,
-    speed: 185,
-    jumpForce: 390,
-    cooldown: 0.45,
-    bulletSpeed: 480,
-    bulletDamage: 18,
-    bulletCount: 1,
-    spread: 0,
-    bodyColor: "#7cff4d"
-  },
-  {
-    id: "scout",
-    name: "SCOUT-Z",
-    role: "Lehký robot",
-    description: "Je rychlý, skáče vysoko, ale má méně životů.",
-    maxHp: 85,
-    speed: 300,
-    jumpForce: 520,
-    cooldown: 0.22,
-    bulletSpeed: 560,
-    bulletDamage: 10,
-    bulletCount: 1,
-    spread: 0,
-    bodyColor: "#00f6ff"
-  },
-  {
-    id: "sniper",
-    name: "SNIPER-V",
-    role: "Dálkový robot",
-    description: "Má rychlé projektily a velký zásah, ale střílí pomaleji.",
-    maxHp: 95,
-    speed: 235,
-    jumpForce: 430,
-    cooldown: 0.7,
-    bulletSpeed: 880,
-    bulletDamage: 28,
-    bulletCount: 1,
-    spread: 0,
-    bodyColor: "#b47cff"
-  },
-  {
-    id: "blaster",
-    name: "BLASTER-Q",
-    role: "Rozptylový robot",
-    description: "Střílí tři projektily najednou a je nebezpečný na blízko.",
-    maxHp: 110,
-    speed: 245,
-    jumpForce: 440,
-    cooldown: 0.52,
-    bulletSpeed: 520,
-    bulletDamage: 9,
-    bulletCount: 3,
-    spread: 0.18,
-    bodyColor: "#ff5bd2"
+function setRoomStatus(text) {
+  roomStatus.textContent = text;
+  connectionText.textContent = text;
+}
+
+function setRoomControlsDisabled(disabled) {
+  quickPlayBtn.disabled = disabled;
+  createRoomBtn.disabled = disabled;
+  joinRoomBtn.disabled = disabled;
+  roomCodeInput.disabled = disabled;
+}
+
+function showRoomCode(roomId) {
+  currentRoomId = roomId;
+  roomCodeText.textContent = `ROOM ${roomId}`;
+  roomCodeText.classList.remove("hidden");
+  currentRoomText.textContent = `ROOM ${roomId}`;
+  currentRoomText.classList.remove("hidden");
+
+  const url = new URL(window.location.href);
+  url.searchParams.set("room", roomId);
+  window.history.replaceState({}, "", url);
+}
+
+function joinRoomFromInput() {
+  const roomId = roomCodeInput.value.trim().toUpperCase();
+  if (!roomId) {
+    setRoomStatus("Zadej kod room.");
+    return;
   }
-];
 
-function robotById(id) {
-  return robotTypes.find((r) => r.id === id);
+  setRoomStatus(`Pripojuji se do room ${roomId}...`);
+  socket.emit("joinRoom", { roomId });
 }
 
-function createRobotCards() {
-  player1Options.innerHTML = "";
+function joinRoomFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const roomId = params.get("room");
+  if (!roomId) return;
 
-  robotTypes.forEach((robot) => {
-    const card = document.createElement("div");
-    card.className = "robot-card";
-    card.dataset.robotId = robot.id;
-
-    card.innerHTML = `
-      <div class="robot-name">${robot.name}</div>
-      <div class="robot-type">${robot.role}</div>
-      <div class="robot-desc">${robot.description}</div>
-      <div class="stats-mini">
-        HP: ${robot.maxHp}<br>
-        Rychlost: ${robot.speed}<br>
-        Skok: ${robot.jumpForce}<br>
-        Damage: ${robot.bulletDamage}
-      </div>
-    `;
-
-    card.addEventListener("click", () => {
-      selectedRobotId = robot.id;
-
-      document.querySelectorAll("#player1Options .robot-card").forEach((c) => {
-        c.classList.remove("selected-green");
-        if (c.dataset.robotId === robot.id) c.classList.add("selected-green");
-      });
-
-      player1Info.innerHTML = `
-        <h3>Tvůj robot</h3>
-        <p><strong>${robot.name}</strong> — ${robot.role}</p>
-        <p>${robot.description}</p>
-        <p>HP: ${robot.maxHp} | Rychlost: ${robot.speed} | Skok: ${robot.jumpForce} | Damage: ${robot.bulletDamage}</p>
-      `;
-
-      startBtn.disabled = false;
-    });
-
-    player1Options.appendChild(card);
-  });
+  roomCodeInput.value = roomId.toUpperCase();
+  joinRoomFromInput();
 }
 
-function sendInput() {
-  socket.emit("input", {
-    left: !!keys["a"],
-    right: !!keys["d"],
-    jump: !!keys["w"],
-    shoot: !!keys["q"]
-  });
+function readInput() {
+  return {
+    left: !!keys.a || !!keys.arrowleft,
+    right: !!keys.d || !!keys.arrowright,
+    jump: !!keys.w || !!keys.arrowup,
+    shoot: !!keys.q || !!keys[" "]
+  };
+}
+
+function sendInput(force = false) {
+  if (!currentRoomId || isSpectator) return;
+
+  const input = readInput();
+  if (
+    !force &&
+    lastInputSent &&
+    input.left === lastInputSent.left &&
+    input.right === lastInputSent.right &&
+    input.jump === lastInputSent.jump &&
+    input.shoot === lastInputSent.shoot
+  ) {
+    return;
+  }
+
+  lastInputSent = input;
+  socket.emit("input", input);
+}
+
+function clearAllKeys() {
+  let changed = false;
+  for (const key of Object.keys(keys)) {
+    if (keys[key]) changed = true;
+    keys[key] = false;
+  }
+
+  if (changed) sendInput(true);
 }
 
 function goToGameScreen() {
@@ -178,38 +165,32 @@ function updateHudFromState() {
   const p1 = gameState.players.find((p) => p.slot === 1);
   const p2 = gameState.players.find((p) => p.slot === 2);
 
-  leftHudName.textContent = "Hráč 1";
-  rightHudName.textContent = "Hráč 2";
+  leftHudName.textContent = "Hrac 1";
+  rightHudName.textContent = "Hrac 2";
 
-  if (p1) {
-    hpFill1.style.width = `${Math.max(0, (p1.hp / p1.maxHp) * 100)}%`;
-    hpText1.textContent = `${Math.max(0, Math.round(p1.hp))} / ${p1.maxHp}`;
-    hudP1Robot.textContent = `${p1.name} • ${p1.role}`;
-  } else {
-    hpFill1.style.width = "0%";
-    hpText1.textContent = "Čeká se...";
-    hudP1Robot.textContent = "-";
-  }
-
-  if (p2) {
-    hpFill2.style.width = `${Math.max(0, (p2.hp / p2.maxHp) * 100)}%`;
-    hpText2.textContent = `${Math.max(0, Math.round(p2.hp))} / ${p2.maxHp}`;
-    hudP2Robot.textContent = `${p2.name} • ${p2.role}`;
-  } else {
-    hpFill2.style.width = "0%";
-    hpText2.textContent = "Čeká se...";
-    hudP2Robot.textContent = "-";
-  }
+  updatePlayerHud(p1, hpFill1, hpText1, hudP1Robot);
+  updatePlayerHud(p2, hpFill2, hpText2, hudP2Robot);
 
   if (gameState.phase === "waiting") {
-    centerStatus.textContent = "Čekám na druhého hráče...";
-  } else if (gameState.phase === "selecting") {
-    centerStatus.textContent = "Čekám, až oba potvrdí robota...";
+    centerStatus.textContent = "Cekam na druheho hrace...";
   } else if (gameState.phase === "playing") {
-    centerStatus.textContent = "A/D = pohyb, W = skok, Q = střelba";
+    centerStatus.textContent = "A/D = pohyb, W = skok, Q = strelba";
   } else if (gameState.phase === "gameover") {
-    centerStatus.textContent = "Zápas skončil";
+    centerStatus.textContent = "Zapas skoncil";
   }
+}
+
+function updatePlayerHud(player, hpFill, hpText, robotText) {
+  if (!player) {
+    hpFill.style.width = "0%";
+    hpText.textContent = "Ceka se...";
+    robotText.textContent = "-";
+    return;
+  }
+
+  hpFill.style.width = `${Math.max(0, (player.hp / player.maxHp) * 100)}%`;
+  hpText.textContent = `${Math.max(0, Math.round(player.hp))} / ${player.maxHp}`;
+  robotText.textContent = player.name;
 }
 
 function spawnHitParticles(x, y, color) {
@@ -286,13 +267,10 @@ function drawPlatforms() {
     ctx.save();
     ctx.shadowBlur = 16;
     ctx.shadowColor = p.y > 560 ? "#00f6ff" : "#ff2bd6";
-
     ctx.fillStyle = p.y > 560 ? "#102641" : "#1a1f49";
     ctx.fillRect(p.x, p.y, p.width, p.height);
-
     ctx.fillStyle = p.y > 560 ? "#00f6ff" : "#ff2bd6";
     ctx.fillRect(p.x, p.y, p.width, 4);
-
     ctx.restore();
   }
 }
@@ -325,115 +303,39 @@ function drawParticles() {
 function drawRobot(player) {
   if (!player) return;
 
-  const x = player.x;
-  const y = player.y;
-  const dir = player.dir;
-  const typeId = player.typeId;
-  const bodyColor = player.bodyColor;
-
   ctx.save();
-  ctx.translate(x, y);
+  ctx.translate(player.x, player.y);
   ctx.shadowBlur = 22;
-  ctx.shadowColor = bodyColor;
+  ctx.shadowColor = player.bodyColor;
 
-  if (typeId === "tank") {
-    ctx.fillStyle = bodyColor;
-    ctx.fillRect(4, 16, 36, 28);
+  ctx.fillStyle = player.bodyColor;
+  ctx.beginPath();
+  ctx.moveTo(22, 6);
+  ctx.lineTo(38, 18);
+  ctx.lineTo(33, 44);
+  ctx.lineTo(11, 44);
+  ctx.lineTo(6, 18);
+  ctx.closePath();
+  ctx.fill();
 
-    ctx.fillStyle = "#dffbff";
-    ctx.fillRect(10, 4, 24, 14);
+  ctx.fillStyle = "#dffbff";
+  ctx.beginPath();
+  ctx.arc(22, 20, 8, 0, Math.PI * 2);
+  ctx.fill();
 
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(14, 8, 4, 4);
-    ctx.fillRect(26, 8, 4, 4);
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(18, 18, 3, 3);
+  ctx.fillRect(23, 18, 3, 3);
 
-    ctx.fillStyle = "#9befff";
-    if (dir === 1) {
-      ctx.fillRect(40, 24, 16, 8);
-    } else {
-      ctx.fillRect(-16, 24, 16, 8);
-    }
-
-    ctx.fillStyle = "rgba(255,255,255,0.18)";
-    ctx.fillRect(6, 46, 8, 4);
-    ctx.fillRect(18, 46, 8, 4);
-    ctx.fillRect(30, 46, 8, 4);
-  } else if (typeId === "scout") {
-    ctx.fillStyle = bodyColor;
-    ctx.beginPath();
-    ctx.moveTo(22, 6);
-    ctx.lineTo(38, 18);
-    ctx.lineTo(33, 44);
-    ctx.lineTo(11, 44);
-    ctx.lineTo(6, 18);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = "#dffbff";
-    ctx.beginPath();
-    ctx.arc(22, 20, 8, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(18, 18, 3, 3);
-    ctx.fillRect(23, 18, 3, 3);
-
-    ctx.fillStyle = "#9befff";
-    if (dir === 1) {
-      ctx.fillRect(36, 23, 12, 5);
-    } else {
-      ctx.fillRect(-4, 23, 12, 5);
-    }
-
-    ctx.fillRect(12, 44, 5, 9);
-    ctx.fillRect(27, 44, 5, 9);
-  } else if (typeId === "sniper") {
-    ctx.fillStyle = bodyColor;
-    ctx.fillRect(10, 12, 24, 34);
-
-    ctx.fillStyle = "#dffbff";
-    ctx.fillRect(12, 2, 20, 12);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(16, 6, 4, 4);
-    ctx.fillRect(24, 6, 4, 4);
-
-    ctx.fillStyle = "#9befff";
-    if (dir === 1) {
-      ctx.fillRect(34, 20, 22, 4);
-    } else {
-      ctx.fillRect(-22, 20, 22, 4);
-    }
-
-    ctx.fillStyle = bodyColor;
-    ctx.fillRect(8, 46, 6, 8);
-    ctx.fillRect(30, 46, 6, 8);
-  } else if (typeId === "blaster") {
-    ctx.fillStyle = bodyColor;
-    ctx.fillRect(10, 12, 24, 32);
-    ctx.fillRect(8, 14, 28, 28);
-
-    ctx.fillStyle = "#dffbff";
-    ctx.fillRect(10, 4, 24, 14);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(14, 8, 4, 4);
-    ctx.fillRect(26, 8, 4, 4);
-
-    ctx.fillStyle = "#9befff";
-    if (dir === 1) {
-      ctx.fillRect(36, 18, 10, 4);
-      ctx.fillRect(36, 25, 14, 5);
-      ctx.fillRect(36, 33, 10, 4);
-    } else {
-      ctx.fillRect(-10, 18, 10, 4);
-      ctx.fillRect(-14, 25, 14, 5);
-      ctx.fillRect(-10, 33, 10, 4);
-    }
-
-    ctx.fillRect(11, 46, 7, 8);
-    ctx.fillRect(26, 46, 7, 8);
+  ctx.fillStyle = "#9befff";
+  if (player.dir === 1) {
+    ctx.fillRect(36, 23, 12, 5);
+  } else {
+    ctx.fillRect(-4, 23, 12, 5);
   }
+
+  ctx.fillRect(12, 44, 5, 9);
+  ctx.fillRect(27, 44, 5, 9);
 
   if (player.id === mySocketId) {
     ctx.strokeStyle = "#ffffff";
@@ -448,74 +350,17 @@ function drawScene() {
   drawBackground();
   drawGrid();
   if (!gameState) return;
+
   drawPlatforms();
   drawParticles();
   drawBullets();
-
-  const p1 = gameState.players.find((p) => p.slot === 1);
-  const p2 = gameState.players.find((p) => p.slot === 2);
-
-  if (p1) drawRobot(p1);
-  if (p2) drawRobot(p2);
+  gameState.players.forEach(drawRobot);
 }
 
 function showWinner(data) {
-  winnerText.textContent = data.winnerSlot ? `Vyhrál Hráč ${data.winnerSlot}!` : "Konec zápasu";
-  winnerSubtext.textContent = data.message || "Zápas skončil.";
+  winnerText.textContent = data.winnerSlot ? `Vyhral Hrac ${data.winnerSlot}!` : "Konec zapasu";
+  winnerSubtext.textContent = data.message || "Zapas skoncil.";
   overlay.classList.remove("hidden");
-}
-
-socket.on("connect", () => {
-  mySocketId = socket.id;
-  connectionText.textContent = "Připojeno k serveru.";
-});
-
-socket.on("disconnect", () => {
-  connectionText.textContent = "Odpojeno od serveru.";
-  centerStatus.textContent = "Spojení se serverem spadlo.";
-});
-
-socket.on("state", (state) => {
-  const oldBullets = gameState ? gameState.bullets.length : 0;
-  const newBullets = state.bullets.length;
-
-  if (newBullets < oldBullets) {
-    // drobný fake efekt
-    if (state.bullets[0]) {
-      spawnHitParticles(state.bullets[0].x, state.bullets[0].y, state.bullets[0].color);
-    }
-  }
-
-  gameState = state;
-  updateHudFromState();
-
-  if (state.phase === "playing" || state.phase === "selecting" || state.phase === "waiting") {
-    goToGameScreen();
-  }
-
-  if (state.phase === "gameover" && state.winner) {
-    showWinner(state.winner);
-  }
-});
-
-socket.on("serverMessage", (text) => {
-  centerStatus.textContent = text;
-});
-
-socket.on("spectator", () => {
-  connectionText.textContent = "Server je plný. Jsi spectator.";
-  startBtn.disabled = true;
-});
-
-function confirmRobot() {
-  if (!selectedRobotId) return;
-
-  socket.emit("selectRobot", {
-    robotId: selectedRobotId
-  });
-
-  goToGameScreen();
-  centerStatus.textContent = "Robot potvrzen. Čekám na druhého hráče...";
 }
 
 function requestRestart() {
@@ -527,34 +372,131 @@ function backToMenu() {
   goToMenuScreen();
 }
 
+socket.on("connect", () => {
+  mySocketId = socket.id;
+  setRoomStatus("Pripojeno k serveru.");
+  joinRoomFromUrl();
+});
+
+socket.on("disconnect", () => {
+  currentRoomId = null;
+  isSpectator = false;
+  prevPhase = null;
+  lastInputSent = null;
+  setRoomControlsDisabled(false);
+  roomCodeText.classList.add("hidden");
+  currentRoomText.classList.add("hidden");
+  connectionText.textContent = "Odpojeno od serveru.";
+  centerStatus.textContent = "Spojeni se serverem spadlo.";
+});
+
+socket.on("roomJoined", ({ roomId, slot, isSpectator: spectator }) => {
+  isSpectator = !!spectator;
+  showRoomCode(roomId);
+  setRoomControlsDisabled(true);
+  roomPanel.classList.add("joined");
+
+  if (isSpectator) {
+    setRoomStatus(`Room kod: ${roomId}. Jsi spectator.`);
+    goToGameScreen();
+    return;
+  }
+
+  setRoomStatus(`Room kod: ${roomId}. Jsi Hrac ${slot}. Cekam na druheho hrace.`);
+  goToGameScreen();
+});
+
+socket.on("roomError", (text) => {
+  setRoomStatus(text);
+  setRoomControlsDisabled(false);
+});
+
+socket.on("state", (state) => {
+  const oldBullets = gameState ? gameState.bullets.length : 0;
+  const newBullets = state.bullets.length;
+
+  if (newBullets < oldBullets && state.bullets[0]) {
+    spawnHitParticles(state.bullets[0].x, state.bullets[0].y, state.bullets[0].color);
+  }
+
+  if (state.phase === "playing" && prevPhase !== "playing") {
+    overlay.classList.add("hidden");
+    sendInput(true);
+  }
+
+  gameState = state;
+  prevPhase = state.phase;
+  updateHudFromState();
+
+  if (currentRoomId) {
+    goToGameScreen();
+  }
+
+  if (state.phase === "gameover" && state.winner) {
+    showWinner(state.winner);
+  }
+});
+
+socket.on("serverMessage", (text) => {
+  centerStatus.textContent = text;
+  if (!currentRoomId) roomStatus.textContent = text;
+});
+
+socket.on("spectator", () => {
+  connectionText.textContent = "Room je plna. Jsi spectator.";
+});
+
 window.addEventListener("keydown", (e) => {
   if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
     e.preventDefault();
   }
 
+  if (document.activeElement === roomCodeInput) return;
+
   const key = e.key.toLowerCase();
+  if (keys[key]) return;
   keys[key] = true;
   sendInput();
 });
 
 window.addEventListener("keyup", (e) => {
+  if (document.activeElement === roomCodeInput) return;
+
   keys[e.key.toLowerCase()] = false;
   sendInput();
 });
 
-startBtn.addEventListener("click", confirmRobot);
+window.addEventListener("blur", clearAllKeys);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) clearAllKeys();
+});
+
+quickPlayBtn.addEventListener("click", () => {
+  setRoomStatus("Hledam volnou room...");
+  socket.emit("quickPlay");
+});
+createRoomBtn.addEventListener("click", () => {
+  setRoomStatus("Vytvarim room...");
+  socket.emit("createRoom");
+});
+joinRoomBtn.addEventListener("click", joinRoomFromInput);
+roomCodeInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") joinRoomFromInput();
+});
 restartBtn.addEventListener("click", requestRestart);
 playAgainBtn.addEventListener("click", requestRestart);
 backToMenuBtn.addEventListener("click", backToMenu);
 menuBtn.addEventListener("click", backToMenu);
-
-createRobotCards();
 
 let lastTime = performance.now();
 
 function frame(now) {
   const dt = Math.min((now - lastTime) / 1000, 0.033);
   lastTime = now;
+
+  if (gameState && gameState.phase === "playing") {
+    sendInput();
+  }
 
   updateParticles(dt);
   drawScene();

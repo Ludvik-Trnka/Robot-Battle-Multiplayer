@@ -72,6 +72,86 @@
     display: grid;
     gap: 22px;
   }
+
+  .room-panel {
+    width: min(720px, 96vw);
+    margin: 8px 0 22px;
+    padding: 18px;
+    background: var(--panel);
+    border: 1px solid var(--panelBorder);
+    border-radius: 18px;
+    box-shadow:
+      0 0 18px rgba(0, 246, 255, 0.12),
+      inset 0 0 18px rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(10px);
+  }
+
+  .room-actions,
+  .join-row {
+    display: flex;
+    gap: 12px;
+    justify-content: center;
+    align-items: center;
+  }
+
+  .join-row {
+    margin-top: 12px;
+  }
+
+  .room-input {
+    width: min(260px, 48vw);
+    border: 1px solid rgba(0, 246, 255, 0.35);
+    border-radius: 14px;
+    padding: 14px 16px;
+    background: rgba(2, 6, 23, 0.78);
+    color: white;
+    font-size: 18px;
+    font-weight: bold;
+    text-transform: uppercase;
+    outline: none;
+  }
+
+  .room-input:focus {
+    border-color: rgba(134, 255, 58, 0.75);
+    box-shadow: 0 0 16px rgba(134, 255, 58, 0.2);
+  }
+
+  .room-status,
+  .room-code {
+    margin: 14px 0 0;
+    text-align: center;
+    color: #c6d3ff;
+  }
+
+  .room-code {
+    color: #86ff3a;
+    font-size: 20px;
+    font-weight: bold;
+    letter-spacing: 2px;
+  }
+
+  .controls-panel {
+    width: min(720px, 96vw);
+    padding: 18px;
+    text-align: center;
+    background: var(--panel);
+    border: 1px solid var(--panelBorder);
+    border-radius: 18px;
+    box-shadow:
+      0 0 18px rgba(0, 246, 255, 0.12),
+      inset 0 0 18px rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(10px);
+  }
+
+  .controls-panel h2 {
+    margin: 0 0 8px;
+    font-size: 28px;
+  }
+
+  .controls-panel p {
+    margin: 0;
+    color: #c6d3ff;
+  }
   
   .player-select,
   .info-card,
@@ -240,6 +320,14 @@
     margin: 0;
     color: #c7d5ff;
   }
+
+  .center-info .current-room {
+    margin-bottom: 6px;
+    color: #86ff3a;
+    font-size: 16px;
+    font-weight: bold;
+    letter-spacing: 2px;
+  }
   
   .hud-card {
     padding: 16px;
@@ -349,5 +437,16 @@
   
     .robot-grid {
       grid-template-columns: 1fr;
+    }
+
+    .room-actions,
+    .join-row {
+      flex-direction: column;
+    }
+
+    .room-input,
+    .room-actions .neon-btn,
+    .join-row .neon-btn {
+      width: 100%;
     }
   }
